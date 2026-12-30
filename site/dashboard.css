@@ -36,7 +36,7 @@ input[type=range] { width: 100%; margin: 0; }
 .chart { margin-top: 12px; padding-top: 10px; border-top: 1px solid #e2eae5; }
 .chart p { color: #405c53; margin: 4px 0; font-size: .875rem; }
 .chart canvas { display: block; width: 100%; height: 160px; }
-#institutional-chart { height: clamp(225px, 38vw, 375px); }
+#institutional-chart, #otc-institutional-chart { height: clamp(225px, 38vw, 375px); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: .875rem; }
 .legend label, .legend span { display: inline-flex; gap: 5px; align-items: center; }
 .legend strong:empty { display: none; }

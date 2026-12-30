@@ -289,9 +289,12 @@ def bank_rates(page):
 
 def update_fx():
     saved = previous("fx")
+    pages = {
+        "buy": "AW02020003.jsp", "sell": "AW02020004.jsp",
+        "spotBuy": "AW02020001.jsp", "spotSell": "AW02020002.jsp",
+    }
     with ThreadPoolExecutor(max_workers=2) as pool:
-        futures = {side: pool.submit(bank_rates, page) for side, page in
-                   (("buy", "AW02020003.jsp"), ("sell", "AW02020004.jsp"))}
+        futures = {side: pool.submit(bank_rates, page) for side, page in pages.items()}
         collect_independent("fx", saved, futures)
 
 
@@ -337,7 +340,7 @@ def collect_independent(name, saved, futures):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("dataset", choices=("institutional", "margin", "fx"))
+    parser.add_argument("dataset", choices=("institutional", "institutional-otc", "margin", "fx"))
     parser.add_argument("--initial", action="store_true", help="即使休市，也回補已公布歷史")
     args = parser.parse_args()
     today = datetime.now(TAIPEI).date()
@@ -351,12 +354,18 @@ def main():
         print("證交所休市，略過當日查詢")
         return
     start = today - timedelta(days=205)
-    if args.dataset == "institutional":
+    # Both markets need a full calendar year for the YTD view.
+    if args.dataset in ("institutional", "institutional-otc"):
         start = min(start, date(today.year, 1, 1))
+    if args.dataset == "institutional":
         steps = (
             lambda: save_series("institutional", institutional_rows(history("TaiwanStockTotalInstitutionalInvestors", start, today)), start, today),
             lambda: update_overview(today, args.initial, closed),
         )
+    elif args.dataset == "institutional-otc":
+        rows = institutional_rows(history("TaiwanStockTotalInstitutionalInvestorsTPEx", start, today))
+        save_series("institutional-otc", rows, start, today)
+        return
     else:
         steps = (
             lambda: save_series("margin", margin_rows(history("TaiwanStockTotalMarginPurchaseShortSale", start, today)), start, today),

@@ -76,10 +76,12 @@ async function load(name) {
 
 function renderOverview(fx, markets) {
   const currencies = [['USD', '美元'], ['CNY', '人民幣'], ['JPY', '日圓'], ['HKD', '港幣'], ['EUR', '歐元']];
+  const quotes = ['buy', 'sell', 'spotBuy', 'spotSell'];
   byId('fx-rows').replaceChildren(...currencies.map(([key, label]) =>
-    tableRow(label, [[fx.buy?.values[key]], [fx.sell?.values[key]]])));
+    tableRow(label, quotes.map((side) => [fx[side]?.values[key]]))));
   const quoteTime = (side) => fx[side] ? clock.format(new Date(fx[side].quotedAt)) : '尚無牌告';
-  setText('fx-status', fx.failed ? '無法讀取牌告檔' : '買入 ' + quoteTime('buy') + ' · 賣出 ' + quoteTime('sell'));
+  setText('fx-status', fx.failed ? '無法讀取牌告檔' : '現鈔買入 ' + quoteTime('buy') + ' · 賣出 ' + quoteTime('sell'));
+  setText('fx-spot-status', fx.failed ? '' : '即期買入 ' + quoteTime('spotBuy') + ' · 賣出 ' + quoteTime('spotSell'));
   for (const market of ['listed', 'otc']) setText(market + '-date', markets[market]?.date ?? '尚無資料');
   byId('market-rows').replaceChildren(...series.map(([key, label]) => tableRow(label,
     ['listed', 'otc'].map((market) => {
@@ -308,7 +310,7 @@ function renderMargin(margin, prices, today) {
   render('6');
 }
 
-function renderInstitutional(snapshot, today, calendar) {
+function renderInstitutional(id, snapshot, today, calendar) {
   const enabled = new Set(series.slice(0, 3).map(([key]) => key));
   let period = '6';
   const readings = new Map();
@@ -332,14 +334,14 @@ function renderInstitutional(snapshot, today, calendar) {
     const number = document.createElement('strong');
     readings.set(key, number);
     item.append(dot, label, number);
-    byId('institutional-legend').append(item);
+    byId(id + '-legend').append(item);
   }
-  const setDays = makePicker('institutional', [[byId('institutional-chart'), { mode: 'stack', color: series.at(-1)[2] }]], (day) => {
+  const setDays = makePicker(id, [[byId(id + '-chart'), { mode: 'stack', color: series.at(-1)[2] }]], (day) => {
     const values = new Map((day.bars ?? []).map(({ key, amount }) => [key, amount]));
     values.set('total', day.total);
     for (const [key, element] of readings) element.textContent = values.get(key) == null ? '' : signed.format(values.get(key));
     const daily = (day.bars ?? []).map(({ label, daily }) => label + ' ' + signed.format(daily));
-    setText('institutional-daily', day.bars === null ? '今日尚無公布資料'
+    setText(id + '-daily', day.bars === null ? '今日尚無公布資料'
       : daily.length ? '當日買賣超（億元）　' + daily.join('　') : '勾選法人類別以顯示買賣超');
   });
 
@@ -353,11 +355,11 @@ function renderInstitutional(snapshot, today, calendar) {
     else status.push(snapshot.failed ? '法人資料讀取失敗' : '所選期間尚無已發布資料');
     if (pending) status.push(today + ' 尚無公布資料');
     if (holiday) status.push(today + ' 休市');
-    setText('institutional-status', status.join(' · '));
-    byId('institutional-body').hidden = !visible.length;
+    setText(id + '-status', status.join(' · '));
+    byId(id + '-body').hidden = !visible.length;
     setDays(visible, preserve);
   }
-  periodButtons('institutional', (next) => {
+  periodButtons(id, (next) => {
     period = next;
     render();
   });
@@ -381,11 +383,12 @@ async function init() {
   }
   window.addEventListener('hashchange', navigate);
   navigate();
-  const [fx, markets, calendar, margin, prices, institutional] = await Promise.all(
-    ['fx', 'market', 'calendar', 'margin', 'index', 'institutional'].map(load));
+  const [fx, markets, calendar, margin, prices, institutional, otc] = await Promise.all(
+    ['fx', 'market', 'calendar', 'margin', 'index', 'institutional', 'institutional-otc'].map(load));
   renderOverview(fx, markets);
   renderMargin(margin, prices, today);
-  renderInstitutional(institutional, today, calendar);
+  renderInstitutional('institutional', institutional, today, calendar);
+  renderInstitutional('otc-institutional', otc, today, calendar);
 }
 
 if (typeof document !== 'undefined') init();

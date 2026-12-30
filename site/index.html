@@ -20,8 +20,12 @@
     </nav>
     <section id="overview" class="overview">
       <article class="panel">
-        <h2>台新現金匯率</h2><p class="muted" id="fx-status" role="status"></p>
-        <table><thead><tr><th scope="col">幣別</th><th scope="col">現金買入</th><th scope="col">現金賣出</th></tr></thead><tbody id="fx-rows"></tbody></table>
+        <h2>台新牌告匯率</h2>
+        <p class="muted" id="fx-status" role="status"></p>
+        <p class="muted" id="fx-spot-status" role="status"></p>
+        <div class="table-scroll" role="region" aria-label="台新現鈔及即期匯率" tabindex="0">
+          <table><thead><tr><th scope="col">幣別</th><th scope="col">現鈔買入</th><th scope="col">現鈔賣出</th><th scope="col">即期買入</th><th scope="col">即期賣出</th></tr></thead><tbody id="fx-rows"></tbody></table>
+        </div>
         <footer><a href="https://www.taishinbank.com.tw/TSB/personal/deposit/lookup/realtime/">台新銀行牌告</a></footer>
       </article>
       <article class="panel">
@@ -66,8 +70,21 @@
           <div class="chart"><h3>累計買賣超（億元）</h3><canvas id="institutional-chart" aria-hidden="true"></canvas><p id="institutional-daily"></p></div>
         </div>
       </article>
+      <article class="panel">
+        <div class="heading"><h2>上櫃三大法人累計買賣超</h2>
+          <div class="periods" id="otc-institutional-period" aria-label="上櫃法人累計期間" role="group">
+            <button data-period="3">3 個月</button><button data-period="6" aria-pressed="true">6 個月</button><button data-period="ytd">YTD</button>
+          </div>
+        </div>
+        <p class="muted" id="otc-institutional-status" role="status"></p>
+        <div id="otc-institutional-body" hidden>
+          <div class="slider"><label for="otc-institutional-day">交易日</label><input type="range" id="otc-institutional-day" min="0" step="1"><output id="otc-institutional-date" for="otc-institutional-day"></output></div>
+          <div class="legend" id="otc-institutional-legend" aria-label="上櫃法人類別與累計金額"></div>
+          <div class="chart"><h3>累計買賣超（億元）</h3><canvas id="otc-institutional-chart" aria-hidden="true"></canvas><p id="otc-institutional-daily"></p></div>
+        </div>
+      </article>
     </section>
-<footer class="page-footer"><span class="muted">v0.1.0</span></footer>
+    <footer class="page-footer"><span class="muted">v0.2.0</span></footer>
   </main>
 </body>
 </html>
