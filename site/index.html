@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#153d37">
   <title>台股每日概況</title>
-  <link rel="stylesheet" href="./dashboard.css">
-  <script type="module" src="./dashboard.mjs"></script>
+  <link rel="stylesheet" href="./dashboard.css?v=030">
+  <script type="module" src="./dashboard.mjs?v=030"></script>
 </head>
 <body>
   <header class="header"><div class="wrap heading">
@@ -19,6 +19,7 @@
       <a href="#institutional" data-page="institutional">法人累計</a>
     </nav>
     <section id="overview" class="overview">
+      <article class="panel technical" id="main-technical" aria-label="加權指數技術分析"></article>
       <article class="panel">
         <h2>台新牌告匯率</h2>
         <p class="muted" id="fx-status" role="status"></p>
@@ -31,26 +32,18 @@
       <article class="panel">
         <h2>三大法人日買賣超</h2><p class="muted">新台幣億元</p>
         <table><thead><tr><th scope="col">法人</th><th scope="col">上市 <small id="listed-date"></small></th><th scope="col">上櫃 <small id="otc-date"></small></th></tr></thead><tbody id="market-rows"></tbody></table>
-        <footer><a href="https://www.twse.com.tw/zh/trading/foreign/bfi82u.html">證交所</a><a href="https://www.tpex.org.tw/zh-tw/mainboard/trading/major-institutional/summary/day.html">櫃買中心</a></footer>
+        <footer>查核來源 <a href="https://www.twse.com.tw/zh/trading/foreign/bfi82u.html">證交所</a><a href="https://www.tpex.org.tw/zh-tw/mainboard/trading/major-institutional/summary/day.html">櫃買中心</a></footer>
       </article>
     </section>
     <section id="margin" hidden>
-      <article class="panel">
-        <div class="heading"><h2>上市融資融券</h2>
-          <div class="periods" id="margin-period" aria-label="融資融券期間" role="group">
-            <button data-period="1">1 個月</button><button data-period="3">3 個月</button><button data-period="6" aria-pressed="true">6 個月</button>
+      <article class="panel technical" id="margin-technical" aria-label="上市融資融券走勢"></article>
+      <article class="panel" id="margin-details" hidden>
+        <div class="heading"><h2>融資融券明細</h2>
+          <div class="periods" id="margin-period" aria-label="融資融券明細期間" role="group">
+            <button data-period="1">1 個月</button><button data-period="3">3 個月</button>
+            <button data-period="6" aria-pressed="true">6 個月</button><button data-period="all">全部</button>
           </div>
         </div>
-        <p class="muted" id="margin-status" role="status"></p>
-        <div id="margin-charts" hidden>
-          <div class="slider"><label for="margin-day">交易日</label><input type="range" id="margin-day" min="0" step="1"><output id="margin-date" for="margin-day"></output></div>
-          <div class="chart" id="price-panel"><h3>加權指數日 K</h3><p id="price-reading"></p><canvas id="price-chart" aria-hidden="true"></canvas></div>
-          <div class="chart"><h3>融資餘額（億元）</h3><p id="margin-reading"></p><canvas id="margin-chart" aria-hidden="true"></canvas></div>
-          <div class="chart"><h3>融券餘額（交易單位）</h3><p id="short-reading"></p><canvas id="short-chart" aria-hidden="true"></canvas></div>
-        </div>
-      </article>
-      <article class="panel" id="margin-details" hidden>
-        <h2>融資融券明細</h2>
         <div class="table-scroll" role="region" aria-label="融資融券明細" tabindex="0">
           <table><thead><tr><th scope="col">日期</th><th scope="col">融資餘額 <small>億元</small></th><th scope="col">融資增減 <small>億元</small></th><th scope="col">融券餘額</th><th scope="col">融券增減</th><th scope="col">指數收盤</th><th scope="col">指數漲跌 <small>%</small></th><th scope="col">成交金額 <small>億元</small></th></tr></thead><tbody id="margin-rows"></tbody></table>
         </div>
@@ -84,7 +77,7 @@
         </div>
       </article>
     </section>
-    <footer class="page-footer"><span class="muted">v0.2.0</span></footer>
+    <footer class="page-footer"><span class="muted">v0.3.0</span><span class="muted">金額單位為新台幣億元</span></footer>
   </main>
 </body>
 </html>

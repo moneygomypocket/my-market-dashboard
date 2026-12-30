@@ -21,8 +21,6 @@ DATA = Path(__file__).resolve().parents[1] / "site" / "data"
 TAIPEI = ZoneInfo("Asia/Taipei")
 FINMIND = "https://api.finmindtrade.com/api/v4/data"
 CALENDAR = "https://www.twse.com.tw/rwd/zh/holidaySchedule/holidaySchedule"
-LISTED = "https://www.twse.com.tw/rwd/zh/fund/BFI82U"
-OTC = "https://www.tpex.org.tw/www/zh-tw/insti/summary"
 BANK = "https://my.taishinbank.com.tw/AccWeb/AW2/"
 CODES = ("USD", "CNY", "JPY", "HKD", "EUR")
 INSTITUTIONS = ("Foreign_Investor", "Investment_Trust", "Dealer_self", "Dealer_Hedging")
@@ -31,11 +29,11 @@ INSTITUTIONS = ("Foreign_Investor", "Investment_Trust", "Dealer_self", "Dealer_H
 def fetch(url, *, token=None, **params):
     if params:
         url += "?" + urlencode(params)
-    headers = {"User-Agent": "my-market-dashboard/0.1"}
+    headers = {"User-Agent": "my-market-dashboard/0.3"}
     if token:
         headers["Authorization"] = "Bearer " + token
     request = Request(url, headers=headers)
-    with urlopen(request, timeout=25) as reply:
+    with urlopen(request, timeout=60) as reply:
         contents = reply.read()
         encoding = reply.headers.get_content_charset()
     if not encoding:
@@ -174,6 +172,8 @@ def index_rows(records):
         if values["high"] < max(values["open"], values["close"]):
             continue
         values["turnover"] = integer(row["Trading_money"])
+        if values["turnover"] <= 0:
+            continue
         day = report_date(row["date"]).isoformat()
         rows[day] = {"date": day, **values}
     return list(rows.values())
@@ -224,45 +224,6 @@ class Tables(HTMLParser):
             self.cell.append(text)
 
 
-def market_totals(records):
-    entries = {re.sub(r"\s+", "", normalize(name)).rstrip("*"): integer(value) for name, value in records}
-
-    def get(pattern):
-        return next((value for label, value in entries.items() if re.fullmatch(pattern, label)), None)
-
-    foreign = get(r"(?:外資及陸資|外資)(?:\(不含(?:外資)?自營商\))?")
-    trust = get("投信")
-    dealer = get(r"自營商(?:合計)?")
-    if dealer is None:
-        own, hedge = get(r"自營商\(?自行買賣\)?"), get(r"自營商\(?避險\)?")
-        if own is not None and hedge is not None:
-            dealer = own + hedge
-    total = get(r"(?:合計|總計|三大法人合計)")
-    if None in (foreign, trust, dealer, total) or foreign + trust + dealer != total:
-        raise ValueError("法人金額分類或合計不完整")
-    return dict(foreign=foreign, trust=trust, dealer=dealer, total=total)
-
-
-def listed_totals(today):
-    result = read_json(LISTED, dayDate=today.strftime("%Y%m%d"), type="day", response="json")
-    table = next((item for item in result.get("tables", []) if "三大法人買賣金額" in item.get("title", "")), result)
-    day = report_date(table.get("title") or result["date"])
-    net = next((i for i, field in enumerate(table["fields"]) if "買賣差額" in field or "買賣超" in field), None)
-    if net is None:
-        raise ValueError("上市法人報表缺少買賣超欄位")
-    return day, market_totals((row[0], row[net]) for row in table["data"])
-
-
-def otc_totals(today):
-    report = Tables(fetch(OTC, type="Daily", prod="1", date=today.strftime("%Y/%m/%d"), id="", response="html"))
-    for i, row in enumerate(report.rows):
-        if len(row) == 4 and "買賣超" in row[3]:
-            title = " ".join(" ".join(item) for item in report.rows[:i] if any("三大法人" in cell for cell in item))
-            day = report_date(title)
-            return day, market_totals((cells[0], cells[3]) for cells in report.rows[i + 1:] if len(cells) == 4)
-    raise ValueError("櫃買中心未提供可解析的日報")
-
-
 def bank_rates(page):
     report = Tables(fetch(BANK + page))
     text = normalize(" ".join(" ".join(item.split()) for item in report.text))
@@ -298,29 +259,6 @@ def update_fx():
         collect_independent("fx", saved, futures)
 
 
-def update_overview(today, initial, closed):
-    saved = previous("market")
-    prior = today - timedelta(days=1)
-    while prior.weekday() >= 5 or prior.isoformat() in closed:
-        prior -= timedelta(days=1)
-
-    def get_market(name, fetch_report):
-        try:
-            day, values = fetch_report(today)
-        except (OSError, ValueError, KeyError, TypeError, LookupError):
-            if name in saved or not initial:
-                raise
-            day, values = fetch_report(prior)
-        if day > today:
-            raise ValueError("日報日期晚於查詢日")
-        return {"date": day.isoformat(), "values": values}
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        futures = {name: pool.submit(get_market, name, fn) for name, fn in
-                   (("listed", listed_totals), ("otc", otc_totals))}
-        collect_independent("market", saved, futures)
-
-
 def collect_independent(name, saved, futures):
     updated = saved.copy()
     errors = []
@@ -338,45 +276,77 @@ def collect_independent(name, saved, futures):
         raise ValueError("；".join(errors))
 
 
+SOURCES = {
+    "index": ("TaiwanStockPrice", index_rows, "TAIEX"),
+    "institutional": ("TaiwanStockTotalInstitutionalInvestors", institutional_rows, None),
+    "institutional-otc": ("TaiwanStockTotalInstitutionalInvestorsTPEx", institutional_rows, None),
+    "margin": ("TaiwanStockTotalMarginPurchaseShortSale", margin_rows, None),
+}
+
+
+def refresh(name, today, initial=False):
+    dataset, normalize_rows, code = SOURCES[name]
+    # MA240 needs 239 previous closes before the first visible 2020 session.
+    first = date(2019 if name == "index" else 2020, 1, 1)
+    saved = previous(name).get("rows", [])
+    start = first
+    if not initial and saved and saved[0]["date"] <= f"{first.year}-01-10":
+        # Recheck recent sessions for late reports and corrections after outages.
+        start = max(first, date.fromisoformat(saved[-1]["date"]) - timedelta(days=7))
+    rows = normalize_rows(history(dataset, start, today, code))
+    save_series(name, rows, first, today)
+    data = previous(name)["rows"]
+    if name in ("institutional", "institutional-otc"):
+        # Keep the legacy summary in sync with the two historical series.
+        key = "listed" if name == "institutional" else "otc"
+        latest = data[-1]
+        values = {k: latest[k] for k in ("foreign", "trust", "dealer")}
+        values["total"] = sum(values.values())
+        report = {"date": latest["date"], "values": values}
+        overview = previous("market")
+        if report != overview.get(key):
+            write_snapshot("market", {**overview, key: report})
+    if data[0]["date"] > f"{first.year}-01-10":
+        raise ValueError(f"{name} 歷史僅從 {data[0]['date']} 開始，下次將重試")
+    if data[-1]["date"] < today.isoformat():
+        print(f"{name} 尚無 {today} 資料，保留歷史及空白日期")
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("dataset", choices=("institutional", "institutional-otc", "margin", "fx"))
-    parser.add_argument("--initial", action="store_true", help="即使休市，也回補已公布歷史")
+    parser.add_argument("dataset", choices=(*SOURCES, "fx", "evening"))
+    parser.add_argument("--initial", action="store_true", help="含休市日，完整回補歷史")
     args = parser.parse_args()
     today = datetime.now(TAIPEI).date()
     if args.dataset == "fx":
         update_fx()
         return
-
-    schedule = calendar(today)
-    closed = schedule.get("closed", {})
+    closed = calendar(today).get("closed", {})
     if (today.weekday() >= 5 or today.isoformat() in closed) and not args.initial:
         print("證交所休市，略過當日查詢")
         return
-    start = today - timedelta(days=205)
-    # Both markets need a full calendar year for the YTD view.
-    if args.dataset in ("institutional", "institutional-otc"):
-        start = min(start, date(today.year, 1, 1))
-    if args.dataset == "institutional":
-        steps = (
-            lambda: save_series("institutional", institutional_rows(history("TaiwanStockTotalInstitutionalInvestors", start, today)), start, today),
-            lambda: update_overview(today, args.initial, closed),
-        )
-    elif args.dataset == "institutional-otc":
-        rows = institutional_rows(history("TaiwanStockTotalInstitutionalInvestorsTPEx", start, today))
-        save_series("institutional-otc", rows, start, today)
+    if args.dataset != "evening":
+        refresh(args.dataset, today, args.initial)
         return
-    else:
-        steps = (
-            lambda: save_series("margin", margin_rows(history("TaiwanStockTotalMarginPurchaseShortSale", start, today)), start, today),
-            lambda: save_series("index", index_rows(history("TaiwanStockPrice", start, today, "TAIEX")), start, today),
-        )
+
+    # Retry each incomplete feed independently, even when another one fails.
+    stamp = today.isoformat()
     issues = []
-    for step in steps:
+    for name in ("margin", "index", "institutional", "institutional-otc", "fx"):
         try:
-            step()
+            saved = previous(name)
+            if name == "fx":
+                if any(saved.get(k, {}).get("quotedAt", "")[:10] != stamp
+                       for k in ("buy", "sell", "spotBuy", "spotSell")):
+                    update_fx()
+                continue
+            rows = saved.get("rows", [])
+            if name == "margin" or not rows or rows[-1]["date"] != stamp:
+                refresh(name, today)
+                if previous(name)["rows"][-1]["date"] != stamp:
+                    issues.append(f"{name} 仍缺 {stamp} 資料")
         except (OSError, ValueError, KeyError, TypeError, LookupError) as error:
-            issues.append(str(error))
+            issues.append(f"{name}: {error}")
     if issues:
         raise ValueError("；".join(issues))
 
