@@ -4,7 +4,11 @@ on:
   schedule:
     - cron: '5 15 * * 1-5'
       timezone: 'Asia/Taipei'
-    - cron: '30 21 * * 1-5'
+    - cron: '5 16 * * 1-5'
+      timezone: 'Asia/Taipei'
+    - cron: '35 17 * * 1-5'
+      timezone: 'Asia/Taipei'
+    - cron: '5 21 * * 1-5'
       timezone: 'Asia/Taipei'
   workflow_dispatch:
     inputs:
@@ -17,6 +21,7 @@ on:
           - all
           - institutional
           - institutional-otc
+          - index
           - margin
           - fx
 
@@ -33,10 +38,10 @@ jobs:
     outputs:
       errors: ${{ steps.collect.outputs.errors }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.repository.default_branch }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: 抓取指定資料
@@ -46,30 +51,33 @@ jobs:
           SCHEDULE: ${{ github.event.schedule }}
           EVENT: ${{ github.event_name }}
           DATASET: ${{ inputs.dataset }}
+        shell: python
         run: |
-          error=0
-          if [[ "$EVENT" == workflow_dispatch ]]; then
-            if [[ "$DATASET" == all ]]; then
-              for dataset in institutional institutional-otc margin fx; do
-                python scripts/update.py "$dataset" --initial || error=1
-              done
-            else
-              python scripts/update.py "$DATASET" --initial || error=1
-            fi
-          else
-            case "$SCHEDULE" in
-              '5 15 * * 1-5')
-                python scripts/update.py institutional || error=1
-                python scripts/update.py fx || error=1
-                ;;
-              '30 21 * * 1-5')
-                python scripts/update.py margin || error=1
-                python scripts/update.py institutional-otc || error=1
-                ;;
-              *) echo "Unknown schedule"; exit 1 ;;
-            esac
-          fi
-          echo "errors=$error" >> "$GITHUB_OUTPUT"
+          import os
+          import subprocess
+          import sys
+
+          manual = os.environ["EVENT"] == "workflow_dispatch"
+          if manual:
+              selection = os.environ["DATASET"]
+              targets = ["institutional", "institutional-otc", "index", "margin", "fx"] if selection == "all" else [selection]
+          else:
+              targets = {
+                  "5 15 * * 1-5": ["institutional", "fx"],
+                  "5 16 * * 1-5": ["institutional-otc"],
+                  "35 17 * * 1-5": ["index"],
+                  "5 21 * * 1-5": ["evening"],
+              }[os.environ["SCHEDULE"]]
+
+          errors = 0
+          for target in targets:
+              command = [sys.executable, "scripts/update.py", target]
+              if manual:
+                  command.append("--initial")
+              if subprocess.run(command).returncode:
+                  errors = 1
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print(f"errors={errors}", file=out)
       - name: 保存成功取得的資料
         run: |
           git add site/data
@@ -78,7 +86,7 @@ jobs:
             git push origin "HEAD:$GITHUB_REF_NAME"
           fi
       - name: 準備 Pages 檔案
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
