@@ -16,6 +16,7 @@ on:
         options:
           - all
           - institutional
+          - institutional-otc
           - margin
           - fx
 
@@ -49,7 +50,7 @@ jobs:
           error=0
           if [[ "$EVENT" == workflow_dispatch ]]; then
             if [[ "$DATASET" == all ]]; then
-              for dataset in institutional margin fx; do
+              for dataset in institutional institutional-otc margin fx; do
                 python scripts/update.py "$dataset" --initial || error=1
               done
             else
@@ -57,8 +58,14 @@ jobs:
             fi
           else
             case "$SCHEDULE" in
-              '5 15 * * 1-5') python scripts/update.py institutional || error=1 ;;
-              '30 21 * * 1-5') python scripts/update.py margin || error=1 ;;
+              '5 15 * * 1-5')
+                python scripts/update.py institutional || error=1
+                python scripts/update.py fx || error=1
+                ;;
+              '30 21 * * 1-5')
+                python scripts/update.py margin || error=1
+                python scripts/update.py institutional-otc || error=1
+                ;;
               *) echo "Unknown schedule"; exit 1 ;;
             esac
           fi
